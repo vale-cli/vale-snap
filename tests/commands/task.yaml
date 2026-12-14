@@ -1,0 +1,35 @@
+summary: Informational subcommands (ls-config, ls-dirs, ls-vars, ls-metrics)
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -f *.json *.txt
+
+execute: |
+  cd $HOME
+  cp $SPREAD_PATH/tests/example.* .
+
+  # ls-config prints the effective configuration as JSON.
+  vale ls-config > config.json
+  jq -e 'has("MinAlertLevel") and has("Paths")' config.json
+
+  # ls-dirs lists the default asset locations.
+  vale ls-dirs > dirs.txt
+  grep -q 'StylesPath' dirs.txt
+  grep -q '.vale.ini' dirs.txt
+
+  # ls-vars lists the supported environment variables.
+  vale ls-vars > vars.txt
+  grep -q 'VALE_CONFIG_PATH' vars.txt
+  grep -q 'VALE_STYLES_PATH' vars.txt
+
+  # ls-metrics prints readability statistics as JSON.
+  vale ls-metrics example.adoc > metrics.json
+  jq -e 'has("automated_readability") and has("sentences")' metrics.json
+
+  # --version reports the packaged Vale version.
+  vale --version | grep -q 'vale'
+
+  rm -f *.json *.txt

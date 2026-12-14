@@ -1,0 +1,83 @@
+summary: Multiple style packages and combinations
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -rf *.json *.adoc *.txt .vale.ini.bak
+  # restore the suite's default configuration
+  cp $SPREAD_PATH/tests/.vale.ini $HOME/.vale.ini
+
+execute: |
+  cd $HOME
+  cp .vale.ini .vale.ini.bak
+
+  # Test 1: Microsoft package
+  cat > .vale.ini << 'VALE_MS'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  VALE_MS
+  vale sync
+  echo "= Bad Title" > test.microsoft.adoc
+  vale --output=JSON test.microsoft.adoc > ms.json || true
+  jq -e '.["test.microsoft.adoc"] | map(.Check) | index("Microsoft.Headings") != null' ms.json
+
+  # Test 2: Google package
+  cat > .vale.ini << 'VALE_GOOGLE'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Google
+  [*]
+  BasedOnStyles = Vale, Google
+  VALE_GOOGLE
+  vale sync
+  echo "= Bad Title" > test.google.adoc
+  vale --output=JSON test.google.adoc > google.json || true
+  jq -e '.["test.google.adoc"] | map(.Check) | index("Google.Headings") != null' google.json
+
+  # Test 3: write-good package
+  cat > .vale.ini << 'VALE_WRITEGOOD'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = write-good
+  [*]
+  BasedOnStyles = Vale, write-good
+  VALE_WRITEGOOD
+  vale sync
+  echo "The code was written by me and it was really very good." > test.writegood.txt
+  vale --output=JSON test.writegood.txt > wg.json || true
+  jq -e '.["test.writegood.txt"] | map(.Check) | index("write-good.Passive") != null' wg.json
+
+  # Test 4: Joblint package
+  cat > .vale.ini << 'VALE_JOBLINT'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Joblint
+  [*]
+  BasedOnStyles = Vale, Joblint
+  VALE_JOBLINT
+  vale sync
+  echo "We need a rockstar ninja guru for this role." > test.joblint.txt
+  vale --output=JSON test.joblint.txt > jl.json || true
+  jq -e '.["test.joblint.txt"] | map(.Check) | index("Joblint.DumbTitles") != null' jl.json
+
+  # Test 5: Multiple packages combined
+  cat > .vale.ini << 'VALE_MULTI'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft, Google
+  [*]
+  BasedOnStyles = Vale, Microsoft, Google
+  VALE_MULTI
+  vale sync
+  echo "= Bad Title" > test.multi.adoc
+  vale --output=JSON test.multi.adoc > multi.json || true
+  jq -e '.["test.multi.adoc"] | map(.Check) | (index("Microsoft.Headings") != null) and (index("Google.Headings") != null)' multi.json
+
+  # Restore the original configuration.
+  mv .vale.ini.bak .vale.ini
+  vale sync

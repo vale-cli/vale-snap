@@ -1,0 +1,49 @@
+summary: Snap confinement and declared interfaces
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -f *.json *.adoc
+
+execute: |
+  cd $HOME
+  cp $SPREAD_PATH/tests/example.* .
+
+  # The snap must be strictly confined.  `snap list` reports confinement in
+  # its final Notes column: strict snaps show "-" (some snapd versions may
+  # spell out "strict"), while classic/devmode are labelled explicitly.
+  notes="$(snap list vale | awk 'NR==2 {print $NF}')"
+  case "$notes" in
+    -|strict) ;;
+    *)
+      echo "unexpected snap confinement notes: '$notes'"
+      exit 1
+      ;;
+  esac
+
+  # The expected plugs must be declared (snap connections lists every plug,
+  # including ones that are not connected).
+  connections="$(snap connections vale)"
+  echo "$connections" | grep -q 'vale:home'
+  echo "$connections" | grep -q 'vale:network'
+  echo "$connections" | grep -q 'vale:removable-media'
+  echo "$connections" | grep -q 'vale:dot-vale'
+
+  # The home interface lets vale read and write non-hidden files in $HOME.
+  printf '= Bad Title\n' > test-home.adoc
+  vale --output=JSON test-home.adoc > home.json
+  jq -e 'has("test-home.adoc")' home.json
+
+  # The personal-files "dot-vale" plug covers the config and styles paths.
+  # `vale sync` (run during prepare-each) already wrote here, so the styles
+  # directory must exist and be readable.
+  test -d "$HOME/.local/share/vale/styles"
+  test -f "$HOME/.vale.ini"
+
+  # The bundled language server is available alongside vale.
+  command -v vale
+  command -v vale.vale-ls
+
+  rm -f *.json *.adoc

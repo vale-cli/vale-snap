@@ -1,0 +1,133 @@
+summary: Configuration variations and custom rules
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -rf vocab *.json *.txt *.md *.adoc *.ini *.custom
+  rm -rf $HOME/.local/share/vale/styles/config/vocabularies/Project
+  cp $SPREAD_PATH/tests/.vale.ini $HOME/.vale.ini
+  (cd $HOME && vale sync) || true
+
+execute: |
+  cd $HOME
+  cp $SPREAD_PATH/tests/example.* .
+
+  # Test 1: Custom vocabulary (accept list suppresses spelling alerts).
+  mkdir -p .local/share/vale/styles/config/vocabularies/Project
+  printf 'rockstar\n' > .local/share/vale/styles/config/vocabularies/Project/accept.txt
+  cat > .vale.ini.vocab << 'CONFIG_VOCAB'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  Vocab = Project
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  CONFIG_VOCAB
+  cp .vale.ini.vocab .vale.ini
+  vale sync
+  printf 'A rockstar qwertyuiop.\n' > test-vocab.txt
+  vale --output=JSON test-vocab.txt > vocab.json || true
+  # "rockstar" is accepted, "qwertyuiop" still triggers the spelling rule.
+  jq -e '.["test-vocab.txt"] | map(select(.Check == "Vale.Spelling" and .Match == "qwertyuiop")) | length == 1' vocab.json
+  jq -e '.["test-vocab.txt"] | map(select(.Match == "rockstar")) | length == 0' vocab.json
+
+  # Test 2: Disable a specific rule with "Rule = NO".
+  cat > .vale.ini.disable << 'CONFIG_DISABLE'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  Microsoft.Headings = NO
+  CONFIG_DISABLE
+  cp .vale.ini.disable .vale.ini
+  vale sync
+  printf '= Bad Title\n' > test-disable.adoc
+  vale --output=JSON test-disable.adoc > disable.json || true
+  jq -e '.["test-disable.adoc"] // [] | map(.Check) | index("Microsoft.Headings") == null' disable.json
+
+  # Test 3: MinAlertLevel filters out lower-severity alerts.
+  cat > .vale.ini.warning << 'CONFIG_WARNING'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = warning
+  Packages = Microsoft
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  CONFIG_WARNING
+  cp .vale.ini.warning .vale.ini
+  vale sync
+  printf '= Bad Title\n' > test-warning.adoc
+  vale --output=JSON test-warning.adoc > warning.json || true
+  # Heading capitalization is a suggestion, so nothing remains.
+  jq -e '.["test-warning.adoc"] // [] | length == 0' warning.json
+
+  # Test 4: Inline disabling with comments (Markdown).
+  cat > .vale.ini.inline << 'CONFIG_INLINE'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  CONFIG_INLINE
+  cp .vale.ini.inline .vale.ini
+  vale sync
+  cat > test-inline.md << 'INLINE_MD'
+  # Bad Title
+
+  <!-- vale off -->
+
+  # Another Bad Title
+
+  <!-- vale on -->
+
+  # Third Bad Title
+  INLINE_MD
+  vale --output=JSON test-inline.md > inline.json || true
+  # Only the first and third headings should be reported.
+  jq -e '.["test-inline.md"] | map(select(.Check == "Microsoft.Headings")) | length == 2' inline.json
+
+  # Test 5: Only the base Vale style, no packages.
+  cat > .vale.ini.vale << 'CONFIG_VALE'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  [*]
+  BasedOnStyles = Vale
+  CONFIG_VALE
+  cp .vale.ini.vale .vale.ini
+  printf 'This is very very repetitive.\n' > test-vale.txt
+  vale --output=JSON test-vale.txt > vale.json || true
+  jq -e '.["test-vale.txt"] | map(.Check) | index("Vale.Repetition") != null' vale.json
+
+  # Test 6: Custom configuration path via VALE_CONFIG_PATH.
+  cat > custom-config.ini << 'CUSTOM_CONFIG'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  [*]
+  BasedOnStyles = Vale, Microsoft
+  CUSTOM_CONFIG
+  VALE_CONFIG_PATH=custom-config.ini vale --output=JSON example.adoc > custom.json || true
+  jq -e 'has("example.adoc")' custom.json
+
+  # Test 7: Per-format configuration (.md and .adoc handled separately).
+  cat > .vale.ini.fmt << 'CONFIG_FMT'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft
+  [*.md]
+  BasedOnStyles = Vale, Microsoft
+  [*.adoc]
+  BasedOnStyles = Vale, Microsoft
+  CONFIG_FMT
+  cp .vale.ini.fmt .vale.ini
+  vale sync
+  printf '# Bad Title\n' > test-fmt.md
+  printf '= Bad Title\n' > test-fmt.adoc
+  vale --output=JSON test-fmt.md test-fmt.adoc > fmt.json || true
+  jq -e 'has("test-fmt.md") and has("test-fmt.adoc")' fmt.json
+
+  # Restore the suite's default configuration.
+  cp $SPREAD_PATH/tests/.vale.ini .vale.ini
+  vale sync

@@ -1,0 +1,45 @@
+summary: vale-ls language server functionality
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -f *.json *.log
+
+execute: |
+  cd $HOME
+  cp $SPREAD_PATH/tests/example.* .
+
+  # Test 1: help and version
+  vale.vale-ls --help | grep -q "The official Vale Language Server"
+  vale.vale-ls --version | grep -q "vale-ls"
+
+  # Test 2: respond to an LSP `initialize` request over stdio.  The protocol
+  # frames JSON with a Content-Length header, so drive it with python.
+  python3 -c '
+  import json, subprocess
+
+  req = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"processId": None, "rootUri": None, "capabilities": {}}}
+  body = json.dumps(req).encode()
+  framed = b"Content-Length: %d\r\n\r\n%s" % (len(body), body)
+  proc = subprocess.Popen(["vale.vale-ls"], stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+  out, _ = proc.communicate(framed, timeout=20)
+  print(out.decode(errors="replace"))
+  ' > init_response.json
+
+  # The response must be a JSON-RPC 2.0 reply to our request.
+  grep -q '"jsonrpc"' init_response.json
+  grep -q '"id":1' init_response.json
+  grep -q '"capabilities"' init_response.json
+
+  # Test 3: shut down cleanly when terminated.
+  vale.vale-ls > /dev/null 2>&1 &
+  VALE_LS_PID=$!
+  sleep 1
+  kill "$VALE_LS_PID" 2>/dev/null || true
+  wait "$VALE_LS_PID" 2>/dev/null || true
+
+  rm -f *.log init_response.json

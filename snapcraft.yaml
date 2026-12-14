@@ -1,6 +1,6 @@
 name: vale
 version: 3.31.0
-base: core24
+base: core26
 summary: Command-line tool and LSP that brings code-like linting to prose.
 description: |
   Vale is a command-line tool that brings code-like linting to prose. It's fast,
@@ -67,7 +67,7 @@ parts:
       set -ex
       # duplicate what snapcraft would do so we can set main.version via ldflags
       go mod download all
-      go install -p $SNAPCRAFT_PARALLEL_BUILD_COUNT -ldflags "-s -w -X main.version=v$CRAFT_PROJECT_VERSION  -linkmode=external" ./...
+      go install -p $CRAFT_PARALLEL_BUILD_COUNT -ldflags "-s -w -X main.version=v$CRAFT_PROJECT_VERSION  -linkmode=external" ./...
 
   vale-ls:
     plugin: rust
@@ -80,12 +80,12 @@ parts:
       - asciidoctor
     override-build: |
       set -ex
-      snapcraftctl build
-      sed -i '1s|#!/usr/bin/ruby|#!/usr/bin/env ruby|' $SNAPCRAFT_PART_INSTALL/usr/bin/asciidoctor
+      craftctl default
+      sed -i '1s|#!/usr/bin/ruby|#!/usr/bin/env ruby|' $CRAFT_PART_INSTALL/usr/bin/asciidoctor
       # don't try and flock() gemspecs since this is blocked by AppArmor - see
       # https://github.com/rubygems/rubygems/pull/5278 in particular
       # https://github.com/rubygems/rubygems/pull/5278/commits/27b682c81226838b1254ac5843a3f5b1cb20f076
-      sed -i 's|!solaris_platform|win_platform|' $SNAPCRAFT_PART_INSTALL/usr/lib/ruby/vendor_ruby/rubygems.rb
+      sed -i 's|!solaris_platform|win_platform|' $CRAFT_PART_INSTALL/usr/lib/ruby/vendor_ruby/rubygems.rb
 
   rst2html:
     plugin: nil
@@ -93,7 +93,7 @@ parts:
       - python3-docutils
     override-build: |
       set -ex
-      snapcraftctl build
-      sed -i "s|'/usr/share/docutils/'|os.path.expandvars('\$SNAP/usr/share/docutils/')|" $SNAPCRAFT_PART_INSTALL/usr/lib/python3/dist-packages/docutils/__init__.py
+      craftctl default
+      sed -i "s|'/usr/share/docutils/'|os.path.expandvars('\$SNAP/usr/share/docutils/')|" $CRAFT_PART_INSTALL/usr/lib/python3/dist-packages/docutils/__init__.py
     organize:
       usr/share/docutils/scripts/python3: usr/bin

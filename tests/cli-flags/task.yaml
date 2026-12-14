@@ -1,0 +1,54 @@
+summary: CLI flags, output formats and stdin
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -f *.json *.txt *.log
+
+execute: |
+  cd $HOME
+  cp $SPREAD_PATH/tests/example.* .
+
+  # JSON output.
+  vale --output=JSON example.adoc > json_output.json
+  jq -e '.["example.adoc"] | length > 0' json_output.json
+
+  # line output (one alert per line: path:line:col:rule:message).
+  vale --output=line example.adoc > line_output.txt
+  grep -q '^example.adoc:' line_output.txt
+
+  # default (CLI) output.
+  vale example.adoc > cli_output.txt
+  grep -q 'sentence-style capitalization' cli_output.txt
+
+  # --no-wrap must not change the exit status or crash.
+  vale --no-wrap example.adoc > no_wrap_output.txt
+  grep -q 'sentence-style capitalization' no_wrap_output.txt
+
+  # --minAlertLevel=error drops suggestions (example files only have
+  # suggestions), so there should be no alerts at all.
+  vale --minAlertLevel=error --output=JSON example.adoc > error_level.json
+  jq -e 'length == 0' error_level.json
+
+  # --glob restricts the files that are linted.  Run inside a dedicated
+  # directory: pointing vale at "." in $HOME makes it walk hidden paths
+  # such as .local, which the snap's confinement denies.
+  mkdir -p globdir
+  cp example.adoc example.rst globdir/
+  ( cd globdir && vale --glob='*.adoc' --output=JSON . > ../glob_output.json ) || true
+  jq -e 'has("example.adoc")' glob_output.json
+  jq -e 'has("example.rst") | not' glob_output.json
+  rm -rf globdir
+
+  # stdin is linted when no paths are given and --ext is supplied.
+  printf '# Bad Title\n' | vale --ext=.md --output=JSON > stdin_output.json
+  jq -e '.["stdin.md"] | length > 0' stdin_output.json
+
+  # --no-exit suppresses the non-zero exit code when alerts are found.
+  printf 'This is very very repetitive.\n' > errors.txt
+  vale --no-exit --output=JSON errors.txt > /dev/null
+  # (reaching here means the command succeeded)
+
+  rm -f *.json *.txt *.log

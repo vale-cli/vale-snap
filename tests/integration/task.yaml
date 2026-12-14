@@ -1,0 +1,164 @@
+summary: Integration test - real-world multi-format documentation project
+
+prepare: |
+  apt install -y jq
+
+restore: |
+  apt remove --purge -y jq
+  rm -rf docs *.json *.txt .vale.ini.bak
+  cp $SPREAD_PATH/tests/.vale.ini $HOME/.vale.ini
+  (cd $HOME && vale sync) || true
+
+execute: |
+  cd $HOME
+  cp .vale.ini .vale.ini.bak
+
+  # Build a realistic multi-format documentation project.
+  mkdir -p docs/api docs/guides docs/tutorials
+
+  cat > docs/api/getting-started.adoc << 'INT_API_ADOC'
+  = Getting Started with the API
+
+  This guide helps you getting started with our rest api.
+
+  == Authentication
+
+  You need an api key to authenticate. The key should be included in the header.
+
+  == Endpoints
+
+  === Get Users
+
+  GET /api/v1/users
+
+  Returns a list of users.
+  INT_API_ADOC
+
+  cat > docs/guides/configuration.md << 'INT_GUIDE_MD'
+  # Configuration Guide
+
+  This guide explains how to configure the system.
+
+  ## Settings
+
+  You can configure the following settings:
+
+  - `api_key`: Your API key
+  - `timeout`: Request timeout in seconds
+  - `retries`: Number of retry attempts
+
+  ### Important Notes
+
+  This is very very important: don't share your API key.
+  INT_GUIDE_MD
+
+  cat > docs/tutorials/first-steps.rst << 'INT_TUTORIAL_RST'
+  ===============================
+  First Steps Tutorial
+  ===============================
+
+  Welcome to the tutorial! This will walk you through the basics.
+
+  Prerequisites
+  -------------
+
+  You will need:
+
+  * An account
+  * An API key
+  * Basic knowledge of REST APIs
+
+  Step 1: Create an Account
+  ~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Go to the website and click "Sign Up". Fill in your details.
+
+  Step 2: Get Your API Key
+  ~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Once logged in, navigate to Settings > API Keys.
+
+  .. note::
+
+     This is a note about API keys.
+
+  Step 3: Make Your First Request
+  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+  Use curl to make a request::
+
+     curl -H "Authorization: Bearer YOUR_KEY" https://api.example.com/users
+  INT_TUTORIAL_RST
+
+  # Project-wide configuration with per-format styles.
+  cat > .vale.ini << 'INT_VALE_INI'
+  StylesPath = .local/share/vale/styles
+  MinAlertLevel = suggestion
+  Packages = Microsoft, write-good
+
+  [*.adoc]
+  BasedOnStyles = Vale, Microsoft
+
+  [*.md]
+  BasedOnStyles = Vale, Microsoft, write-good
+
+  [*.rst]
+  BasedOnStyles = Vale, Microsoft
+  INT_VALE_INI
+
+  vale sync
+
+  # Test 1: Lint the whole tree as JSON and find every format.
+  vale --output=JSON docs > project.json || true
+  jq -e 'keys | index("docs/api/getting-started.adoc") != null' project.json
+  jq -e 'keys | index("docs/guides/configuration.md") != null' project.json
+  jq -e 'keys | index("docs/tutorials/first-steps.rst") != null' project.json
+
+  # Test 2: Lint each subdirectory on its own.
+  for dir in api guides tutorials; do
+    vale --output=JSON "docs/$dir" > "out-$dir.json" || true
+    jq -e 'length > 0' "out-$dir.json"
+  done
+
+  # Test 3: line output for CI log scraping.
+  vale --output=line docs > line.txt || true
+  grep -q '^docs/' line.txt
+
+  # Test 4: Exit code 1 because the project contains errors.
+  set +e
+  vale docs > /dev/null 2>&1
+  code=$?
+  set -e
+  [ "$code" -eq 1 ]
+
+  # Test 5: A genuinely clean file exits 0.
+  mkdir -p docs/clean
+  cat > docs/clean/clean.adoc << 'INT_CLEAN_ADOC'
+  = Clean document
+
+  This document follows all style guidelines.
+
+  == Section one
+
+  The content is clear and concise.
+
+  == Section two
+
+  No style violations here.
+  INT_CLEAN_ADOC
+  set +e
+  vale docs/clean/clean.adoc > /dev/null 2>&1
+  code=$?
+  set -e
+  [ "$code" -eq 0 ]
+
+  # Test 6: --no-exit keeps a CI step green even with issues present.
+  set +e
+  vale --no-exit docs > /dev/null 2>&1
+  code=$?
+  set -e
+  [ "$code" -eq 0 ]
+
+  # Restore the suite's default configuration.
+  mv .vale.ini.bak .vale.ini
+  vale sync
