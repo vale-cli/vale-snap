@@ -1,5 +1,5 @@
 name: vale
-version: 3.31.0
+version: 3.32.0
 base: core26
 summary: Command-line tool and LSP that brings code-like linting to prose.
 description: |
