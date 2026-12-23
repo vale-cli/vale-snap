@@ -1,5 +1,5 @@
 name: vale
-version: 3.32.0
+version: 3.33.1
 base: core26
 summary: Command-line tool and LSP that brings code-like linting to prose.
 description: |
@@ -72,7 +72,7 @@ parts:
   vale-ls:
     plugin: rust
     source: https://github.com/errata-ai/vale-ls.git
-    source-tag: v0.6.0
+    source-tag: v0.6.2
 
   asciidoctor:
     plugin: nil
